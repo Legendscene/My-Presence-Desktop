@@ -1,0 +1,83 @@
+name: Windows release candidate
+
+on:
+  push:
+    branches: [release-candidate/windows-v1.0.0]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Locked dependencies and production security audit
+        run: |
+          npm ci --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm audit --omit=dev --audit-level=low
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run lint
+      - name: Build Windows x64 NSIS candidate, without publishing
+        run: npm run dist -- --x64 --publish never
+      - name: Inspect shipped app, validate renderer, and compute installer hash
+        run: |
+          $candidate = 'release/MY Presence Setup 1.0.0.exe'
+          $binary = 'release/win-unpacked/MY Presence.exe'
+          $asar = (Resolve-Path -LiteralPath 'release/win-unpacked/resources/app.asar').Path
+          $pe = [IO.File]::OpenRead((Resolve-Path -LiteralPath $binary).Path)
+          try {
+            $reader = [IO.BinaryReader]::new($pe)
+            $pe.Position = 60
+            $offset = $reader.ReadInt32()
+            $pe.Position = $offset
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+              throw 'Packaged Windows app is not a valid x64 PE'
+            }
+          } finally { $pe.Dispose() }
+          & node_modules/.bin/asar.cmd extract $asar app-inspect
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sensitive = Get-ChildItem -Recurse -File -LiteralPath app-inspect -Force | Where-Object {
+            $_.Name -match '^\.env(?:\.|$)|private.?key|^credentials\.|[^.]+\.(?:pem|pfx|p12|key|log|test\.js)$'
+          }
+          if ($sensitive) { throw 'Sensitive or test files found in packaged app archive' }
+          foreach ($path in 'dist/index.html','dist-electron/main.js','dist-electron/preload.js','LICENSE.txt') {
+            if (!(Test-Path -LiteralPath ('app-inspect/' + $path))) { throw "Missing shipped file: $path" }
+          }
+          if (!(Select-String -LiteralPath 'app-inspect/dist/index.html' -SimpleMatch 'Content-Security-Policy')) {
+            throw 'Bundled renderer missing the CSP'
+          }
+          $pattern = 'BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY|https?://(?:[^/]+\.)?discord(?:app)?\.com/api/webhooks/|gh[pousr]_[A-Za-z0-9]{30,}|sk-(?:proj-)?[A-Za-z0-9_-]{30,}'
+          $payload = Get-ChildItem -Recurse -File -LiteralPath app-inspect/dist,app-inspect/dist-electron |
+            Where-Object { $_.Extension -in '.html','.js','.json','.txt' }
+          if ($payload | Select-String -Pattern $pattern -Quiet) { throw 'Potential credential-like content in shipped app code' }
+          & node_modules/.bin/electron.cmd scripts/check-packaged-renderer.cjs $asar "--user-data-dir=$env:RUNNER_TEMP\my-presence-candidate-smoke"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $artifact = Get-Item -LiteralPath $candidate
+          $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sign = (Get-AuthenticodeSignature -LiteralPath $candidate).Status.ToString()
+          if ($sign -ne 'NotSigned') { throw "Unexpected Windows signature status: $sign" }
+          "$hash  $($artifact.Name)" | Set-Content -Encoding ascii release/SHA256SUMS.txt
+          "Source commit: $env:GITHUB_SHA; Electron: 45.7.0; app architecture: x64; installer: NSIS; size: $($artifact.Length); Authenticode: $sign; SHA256: $hash" | Set-Content -Encoding ascii release/build-info.txt
+          Get-Content -LiteralPath release/build-info.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-v1.0.0-candidate
+          path: |
+            release/MY Presence Setup 1.0.0.exe
+            release/SHA256SUMS.txt
+            release/build-info.txt
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0

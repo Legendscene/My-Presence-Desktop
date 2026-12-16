@@ -1,16 +1,12 @@
-import { dialog, type BrowserWindow } from 'electron';
+import { dialog, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
 import httpMod from 'node:http';
 import { URL } from 'node:url';
 
-// Discord Rich Presence can ONLY show images that live at a public https URL
-// (or an asset key uploaded to the Discord dev portal). It cannot read a local
-// file, a file:// path, or a base64 blob. So to let users "upload from their PC"
-// we take the picked file, push it to a free no-auth image host (catbox.moe),
-// and hand back the direct URL — which works in Discord and in our preview.
-
+// Discord Rich Presence uses public HTTPS assets. No file is published by
+// this app without an explicit, per-transfer choice of host.
 export type UploadResult =
   | { ok: true; url: string; fileName: string }
   | { ok: false; canceled: true }
@@ -35,8 +31,7 @@ const MIME_BY_MAGIC: Array<{ mime: string; test: (b: Buffer) => boolean }> = [
 const MAX_BYTES = 12 * 1024 * 1024;
 
 const CATBOX_API = 'https://catbox.moe/user/api.php';
-// Second, independent no-auth host we fall back to when catbox is down or
-// rejecting, so a single flaky host doesn't block every upload.
+// Alternative public host. Used only when explicitly selected for this transfer.
 const UGUU_API = 'https://uguu.se/upload.php';
 
 // A realistic desktop-browser UA. Pinterest (and some CDNs) return a stripped or
@@ -90,9 +85,10 @@ export async function pickAndUploadImage(parent: BrowserWindow | null): Promise<
 
   const fileName = path.basename(filePath);
   try {
-    const url = await uploadImage(data, fileName, mime);
+    const url = await uploadImage(data, mime);
     return { ok: true, url, fileName };
   } catch (error) {
+    if (error instanceof UploadCancelled) return { ok: false, canceled: true };
     return {
       ok: false,
       error: error instanceof Error ? error.message : 'Upload failed. Check your internet connection and try again.'
@@ -100,36 +96,38 @@ export async function pickAndUploadImage(parent: BrowserWindow | null): Promise<
   }
 }
 
-/**
- * Upload bytes to a public image host, resiliently. Tries catbox a few times
- * (it can answer a good upload with an empty body, time out, or reset the
- * connection), then falls back to uguu.se so one flaky host doesn't break
- * "upload from PC" or saving a crop.
- */
-async function uploadImage(data: Buffer, fileName: string, mime: string): Promise<string> {
-  let lastError: Error | null = null;
+class UploadCancelled extends Error {}
+async function approvePublicHost(): Promise<'catbox' | 'uguu'> {
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Publish this image?',
+    message: 'Anyone with the link can see this image.',
+    detail: 'The chosen service receives the image and any embedded metadata and creates a public link. Discord can display that link in your activity. Do not upload private images. Choose one host below; if it fails, MY Presence will not send the file to another host automatically.',
+    buttons: ['Cancel', 'Publish to Catbox', 'Publish to Uguu'],
+    defaultId: 0, cancelId: 0, noLink: true,
+  };
+  const parent = BrowserWindow.getFocusedWindow();
+  const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  if (result.response === 1) return 'catbox';
+  if (result.response === 2) return 'uguu';
+  throw new UploadCancelled();
+}
+
+async function uploadImage(data: Buffer, mime: string): Promise<string> {
+  const detected = MIME_BY_MAGIC.find(candidate => candidate.test(data))?.mime;
+  if (detected !== mime) throw new Error('That file is not a supported image.');
+  const host = await approvePublicHost();
+  // Do not send the original filename to a third party.
+  const fileName = 'presence-image.' + extForMime(mime);
+  if (host === 'uguu') return uploadToUguu(data, fileName, mime);
   for (let attempt = 1; attempt <= CATBOX_ATTEMPTS; attempt++) {
-    try {
-      return await uploadToCatbox(data, fileName, mime);
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error('Upload failed.');
-      // Brief backoff so we don't hammer a host that just reset the connection.
-      if (attempt < CATBOX_ATTEMPTS) await delay(600 * attempt);
+    try { return await uploadToCatbox(data, fileName, mime); }
+    catch (error) {
+      if (attempt === CATBOX_ATTEMPTS) throw error;
+      await delay(600 * attempt);
     }
   }
-  // catbox is unreachable/flaky right now — try the backup host, also twice.
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      return await uploadToUguu(data, fileName, mime);
-    } catch (error) {
-      lastError = error instanceof Error ? error : lastError;
-      if (attempt < 2) await delay(600);
-    }
-  }
-  throw new Error(
-    `Couldn't reach the image host (${lastError?.message ?? 'network error'}). ` +
-      'Check your internet/VPN and try again.'
-  );
+  throw new Error('Could not publish to Catbox.');
 }
 
 function delay(ms: number): Promise<void> {
@@ -205,9 +203,8 @@ function uploadToCatbox(data: Buffer, fileName: string, mime: string): Promise<s
 }
 
 /**
- * Backup host. POST the file to uguu.se as multipart/form-data (no API key).
- * It replies with JSON: { success, files: [{ url }] }. Used only when catbox is
- * flaky so uploads still succeed.
+ * Uguu is an optional public host: it is never an automatic fallback.
+ * Its response includes the public file URL, not credentials.
  */
 function uploadToUguu(data: Buffer, fileName: string, mime: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -329,6 +326,18 @@ function assertPublicUrl(raw: string): URL {
   return parsed;
 }
 
+// Main-process preview lookups only need these public image/gallery services.
+const PREVIEW_HOSTS = ['tenor.com','giphy.com','imgur.com','pinterest.com','pinterest.co.uk','pinterest.de',
+  'pin.it','pinimg.com','discordapp.com','discordapp.net','catbox.moe','uguu.se'];
+function assertPreviewUrl(raw: string): URL {
+  const parsed = assertPublicUrl(raw);
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port ||
+      !PREVIEW_HOSTS.some(domain => parsed.hostname === domain || parsed.hostname.endsWith('.' + domain))) {
+    throw new Error('That host is not supported for desktop preview conversion. Use its direct public HTTPS image URL.');
+  }
+  return parsed;
+}
+
 export async function resolveImageUrl(input: string): Promise<ResolveResult> {
   const raw = input.trim();
   if (!raw) return { ok: false, error: 'Nothing to resolve.' };
@@ -357,11 +366,9 @@ export async function resolveImageUrl(input: string): Promise<ResolveResult> {
     if (!found) {
       return { ok: false, error: 'Could not find an image on that page. Try “Copy image address” instead.' };
     }
-    // Best-effort: copy the image onto our own host so it's guaranteed to render
-    // in the preview AND on Discord (some CDNs/regions behave oddly when hot-
-    // linked). If that fails for any reason, fall back to the direct URL.
-    const hosted = await rehost(found);
-    return { ok: true, url: hosted ?? found, changed: (hosted ?? found) !== raw };
+    // Resolving a link is read-only. Publishing a copy requires a separate upload and consent.
+    assertPreviewUrl(found);
+    return { ok: true, url: found, changed: found !== raw };
   } catch (error) {
     return {
       ok: false,
@@ -388,21 +395,6 @@ function extractDirectMedia(html: string): string | null {
   // Prefer an animated .gif; otherwise take the first candidate.
   const gif = found.find((u) => /\.gif(\?|#|$)/i.test(u));
   return (gif ?? found[0]).replace(/&amp;/g, '&');
-}
-
-// Download a resolved image and re-upload it to our own host so it always
-// renders. Silent best-effort — returns null on any problem.
-async function rehost(url: string): Promise<string | null> {
-  try {
-    const buf = await fetchBinary(url);
-    if (!buf.length || buf.length > MAX_BYTES) return null;
-    const mime = MIME_BY_MAGIC.find((m) => m.test(buf))?.mime;
-    if (!mime) return null;
-    const ext = extForMime(mime);
-    return await uploadImage(buf, `linked.${ext}`, mime);
-  } catch {
-    return null;
-  }
 }
 
 // Pinterest serves a JS shell with no og:image tag. The real artwork lives in
@@ -455,7 +447,7 @@ function extractOgImage(html: string): string | null {
 function fetchText(url: string, redirectsLeft = 5): Promise<string> {
   try {
     // Re-check every hop so a public host can't bounce us to a private address.
-    assertPublicUrl(url);
+    assertPreviewUrl(url);
   } catch (error) {
     return Promise.reject(error);
   }
@@ -548,9 +540,10 @@ export async function uploadBytes(base64: string, mime: string): Promise<UploadR
       return { ok: false, error: `That image is too big (${formatSize(data.length)}). Keep it under 12 MB.` };
     }
     const ext = extForMime(mime);
-    const url = await uploadImage(data, `cropped.${ext}`, mime);
+    const url = await uploadImage(data, mime);
     return { ok: true, url, fileName: `cropped.${ext}` };
   } catch (error) {
+    if (error instanceof UploadCancelled) return { ok: false, canceled: true };
     return { ok: false, error: error instanceof Error ? error.message : 'Upload failed. Please try again.' };
   }
 }
@@ -569,7 +562,7 @@ function isAnimatedGif(buf: Buffer): boolean {
 
 function fetchBinary(url: string, redirectsLeft = 5): Promise<Buffer> {
   try {
-    assertPublicUrl(url);
+    assertPreviewUrl(url);
   } catch (error) {
     return Promise.reject(error);
   }

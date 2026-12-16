@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, shell, Tray } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { discordRpcClient, type DiscordActivity } from './discordRpc';
 import { pickAndUploadImage, resolveImageUrl, fetchImageAsDataUrl, uploadBytes } from './imageUpload';
 import { readStartupState, writeStartupState, type StartupState } from './startupState';
@@ -133,10 +134,18 @@ function createWindow() {
     }
   });
 
+  const rendererPath = path.join(app.getAppPath(), 'dist', 'index.html');
+  const trustedRenderer = pathToFileURL(rendererPath);
+
   // Nothing in the renderer should be able to navigate the window away from our
   // own bundle; external links are handed to the OS browser instead.
   mainWindow.webContents.on('will-navigate', (event, target) => {
-    const allowed = isDev ? /^http:\/\/127\.0\.0\.1:5173\//i.test(target) : /^file:\/\//i.test(target);
+    let allowed = false;
+    try {
+      const requested = new URL(target);
+      allowed = isDev ? requested.origin === 'http://127.0.0.1:5173' :
+        requested.protocol === 'file:' && requested.host === trustedRenderer.host && requested.pathname === trustedRenderer.pathname;
+    } catch { /* Disallow an invalid target. */ }
     if (!allowed) {
       event.preventDefault();
       if (/^https?:\/\//i.test(target)) void shell.openExternal(target);
@@ -144,8 +153,8 @@ function createWindow() {
   });
   mainWindow.webContents.on('will-attach-webview', (event) => { event.preventDefault(); });
 
-  const url = isDev ? 'http://127.0.0.1:5173' : `file://${path.join(app.getAppPath(), 'dist', 'index.html')}`;
-  mainWindow.loadURL(url);
+  if (isDev) void mainWindow.loadURL('http://127.0.0.1:5173');
+  else void mainWindow.loadFile(rendererPath);
 
   mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
     if (/^https?:\/\//i.test(target)) { void shell.openExternal(target); }
@@ -249,7 +258,6 @@ ipcMain.handle('app:set-login-item', (_event, enabled: boolean) => {
 
   app.setLoginItemSettings({
     openAtLogin: on,
-    openAsHidden: true,
     args: ['--hidden'],
     path: process.execPath
   });

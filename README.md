@@ -5,8 +5,8 @@
   # My Presence (Desktop Studio)
 
   <p>
-    <strong>Next-generation Discord Rich Presence Studio for Windows &amp; PC.</strong><br>
-    <em>Jo Discord detect nahi karta, wo hum detect karwate hain!</em>
+    <strong>Build custom Discord Rich Presence profiles on Windows.</strong><br>
+    Edit activity text, artwork, timers, and links in one workspace.
   </p>
 
   <p>
@@ -16,18 +16,18 @@
     <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-5.4-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite"></a>
     <a href="https://discord.com/developers/docs/topics/rpc"><img src="https://img.shields.io/badge/Discord%20IPC-Named%20Pipes-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord IPC"></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
-    <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT License">
+    <a href="LICENSE.txt">Personal-use license</a>
   </p>
 
   <p>
-    <a href="#-the-core-difference">Why My Presence?</a> •
-    <a href="#-quick-preview">Preview</a> •
-    <a href="#-features">Features</a> •
-    <a href="#-how-to-use-step-by-step">How to Use</a> •
-    <a href="#%EF%B8%8F-keyboard-shortcuts">Shortcuts</a> •
-    <a href="#%EF%B8%8F-architecture">Architecture</a> •
-    <a href="#-build--development">Build &amp; Run</a> •
-    <a href="#-troubleshooting">FAQ</a>
+    <a href="#windows-download">Download</a> •
+    <a href="#screenshots">Screenshots</a> •
+    <a href="#features">Features</a> •
+    <a href="#how-to-use">How to Use</a> •
+    <a href="#keyboard-shortcuts">Shortcuts</a> •
+    <a href="#architecture">Architecture</a> •
+    <a href="#build-and-development">Build &amp; Run</a> •
+    <a href="#troubleshooting">FAQ</a>
   </p>
 
 </div>
@@ -38,28 +38,32 @@
 > ### 💡 Why My Presence Desktop?
 > Discord natively detects Spotify and a handful of verified mainstream games. But what about **custom coding projects, browser streams, non-Steam games, video editors, 3D modeling, emulators, or personal activities**?
 > 
-> **My Presence gives you 100% control.** Broadcast rich presence for *any* application, game, or custom hobby with your own custom Discord Application ID, high-resolution artwork, real-time elapsed timers, and interactive action buttons!
+> My Presence lets you manually build activity profiles for projects, games, or other activities Discord does not automatically detect. Connect to the running Discord desktop client when you are ready to publish a profile.
 
 ---
 
-## 📸 Quick Preview
+## Windows Download
 
-### Actual Application Studio & Live Discord Card Preview
-<div align="center">
-  <img src="docs/images/desktop-preview.svg" width="95%" alt="My Presence Desktop Studio Preview">
-</div>
+Download the [Windows x64 installer](https://github.com/Legendscene/My-Presence-Desktop/releases/download/v1.0.0/My-Presence-Setup-1.0.0-x64.exe). See the [v1.0.0 release notes](https://github.com/Legendscene/My-Presence-Desktop/releases/tag/v1.0.0) and [SHA-256 checksum](https://github.com/Legendscene/My-Presence-Desktop/releases/download/v1.0.0/SHA256SUMS.txt). The installer is not code-signed. Keep the Discord desktop client open to publish a presence.
 
-### What Your Friends See On Discord
-<div align="center">
-  <img src="docs/images/discord-presence-card.svg" width="95%" alt="Discord Rich Presence Card Preview">
-</div>
+## Screenshots
+
+These screenshots show the current source renderer with fictional local profiles. The activity preview was not published to Discord. The Windows installer may show an earlier design.
+
+### Profile editor
+
+![My Presence Desktop showing the profile library, profile editor, and built-in Discord presence preview](docs/images/studio-screenshot.png)
+
+### Theme workspace
+
+![My Presence Desktop background workspace with selectable themes and appearance controls](docs/images/theme-workspace-screenshot.png)
 
 ---
 
-## ✨ Features
+## Features
 
 - 🎮 **Real-Time Discord Rich Presence**: Connects directly to local Discord client via Windows named pipe (`\\.\pipe\discord-ipc-0`) without requiring bot tokens.
-- 👁️ **Pixel-Perfect Live Preview**: Instant visual preview showing your Discord avatar, header banner, activity artwork, status strings, elapsed timer, and clickable buttons.
+- 👁️ **In-App Preview**: Instant visual preview showing your Discord avatar, header banner, activity artwork, status strings, elapsed timer, and clickable buttons.
 - 🆔 **Custom Application IDs**: Use your own custom Discord Developer Application ID per profile or seamlessly fall back to the bundled application.
 - 🖼️ **Asset Library & Quick Picker**: Import images locally, crop/fit GIFs & PNGs, and apply them directly as Large/Small artwork with 1 click.
 - ⚡ **Command Palette (`Ctrl+K` / `⌘K`)**: Fast keyboard-driven command palette to search and switch profiles instantly, toggle favorites, and switch color modes.
@@ -71,7 +75,7 @@
 
 ---
 
-## 🚀 How to Use (Step-by-Step)
+## How to Use
 
 ### Step 1: Create a Discord Application (Optional but Recommended)
 To display a custom game/application title (e.g., *"Visual Studio Code"*, *"Grand Theft Auto VI"*, or *"Listening to Beats"*):
@@ -114,7 +118,7 @@ To display a custom game/application title (e.g., *"Visual Studio Code"*, *"Gran
 
 ---
 
-## ⌨️ Keyboard Shortcuts
+## Keyboard Shortcuts
 
 | Shortcut | Action |
 |:---|:---|
@@ -126,7 +130,7 @@ To display a custom game/application title (e.g., *"Visual Studio Code"*, *"Gran
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -164,7 +168,7 @@ flowchart LR
 
 ---
 
-## 🛠️ Build & Development
+## Build and Development
 
 ### Prerequisites
 - [Node.js](https://nodejs.org/) (v18 or v20+ recommended)
@@ -206,7 +210,7 @@ npm run dist
 
 ---
 
-## ❓ Troubleshooting & FAQ
+## Troubleshooting
 
 <details>
 <summary><strong>Why does Discord show "Connecting..." or fail to go live?</strong></summary>
@@ -223,9 +227,9 @@ Yes! You can paste direct GIF links from Tenor, Giphy, or Imgur, or import local
 </details>
 
 <details>
-<summary><strong>Does this get my Discord account banned?</strong></summary>
+<summary><strong>Does this app need my Discord token?</strong></summary>
 
-No! My Presence communicates strictly via Discord's official local Named Pipe RPC interface (`discord-ipc-0`), the exact same sanctioned mechanism used by Spotify, Visual Studio Code, and Steam games. It never requires your personal account token or password.
+No. My Presence connects to the running Discord desktop client through local IPC. It does not ask for your Discord password or user token. You are responsible for following Discord's Terms of Service.
 </details>
 
 ---
@@ -243,6 +247,10 @@ No! My Presence communicates strictly via Discord's official local Named Pipe RP
   - Discord: `1374981345880707122`
 
 ---
+
+## License
+
+See the [My Presence Software License Agreement](LICENSE.txt). It governs personal use of the software.
 
 <div align="center">
   <sub>Built with ❤️ using Electron, React, TypeScript, and Discord RPC APIs.</sub>
